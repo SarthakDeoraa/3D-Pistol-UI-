@@ -624,7 +624,7 @@ export class PistolExperience {
     const totalRecoilX = s.recoilX + this.inspect.recoilXOverride * s.inspectWeight;
     const totalRecoilRotZ = s.recoilRotZ + this.inspect.recoilRotOverride * s.inspectWeight;
 
-    recoilPivot.position.set(-0.52 + totalRecoilX, -0.14 + s.recoilY, 0);
+    recoilPivot.position.set(-0.48 + totalRecoilX, -0.14 + s.recoilY, 0);
     recoilPivot.rotation.set(0, 0, totalRecoilRotZ);
 
     const setPos = (obj, dx, dy, dz) => {
@@ -669,13 +669,13 @@ export class PistolExperience {
       }
     }
 
-    // Live feeding brass+copper 9×19mm cartridge climbing up the feed ramp into the chamber!
+    // Live feeding brass+copper 9×19mm cartridge climbing up the feed ramp into the refined chamber!
     parts.chamberRound.visible = s.chamberRoundVisible;
     if (s.chamberRoundVisible) {
       const fp = s.chamberFeedProgress;
       parts.chamberRound.position.set(
-        THREE.MathUtils.lerp(-0.24, -0.04, fp),
-        THREE.MathUtils.lerp(0.165, 0.246, Math.pow(fp, 0.72)),
+        THREE.MathUtils.lerp(-0.20, -0.02, fp),
+        THREE.MathUtils.lerp(0.148, 0.218, Math.pow(fp, 0.72)),
         0
       );
       parts.chamberRound.rotation.set(0, 0, THREE.MathUtils.lerp(0.32, 0.0, fp));
@@ -690,7 +690,7 @@ export class PistolExperience {
     const activeShell = useInspectShell ? this.inspect.shellOverride : s.shellProgress;
 
     // World-space muzzle ignition flash light
-    this._tmpVec.set(1.12, 0.246, 0.2);
+    this._tmpVec.set(1.07, 0.218, 0.2);
     this.rig.body.localToWorld(this._tmpVec);
     this.lights.muzzleLight.position.copy(this._tmpVec);
     this.lights.muzzleLight.intensity = Math.max(
@@ -747,8 +747,8 @@ export class PistolExperience {
     if (s.bulletProgress > 0.005 && s.bulletProgress < 0.995) {
       parts.projectile.visible = true;
       const bp = s.bulletProgress;
-      const travelX = 1.06 + Math.pow(bp, 0.85) * 4.4;
-      parts.projectile.position.set(travelX, 0.246, 0);
+      const travelX = 1.02 + Math.pow(bp, 0.85) * 4.4;
+      parts.projectile.position.set(travelX, 0.218, 0);
       parts.projectile.rotation.set(bp * 24, 0, 0);
       parts.projectileWakeMat.opacity = (1 - bp) * 0.55;
     } else {
@@ -761,8 +761,8 @@ export class PistolExperience {
     // Fade gracefully only as we scroll out of Plate 04 into Plate 05 Specimen
     const showShell = activeShell > 0.004 && (useInspectShell || s.inspectWeight < 0.45);
     if (showShell) {
-      const startX = useInspectShell ? this.inspect.shellStart.x : 0.08;
-      const startY = useInspectShell ? this.inspect.shellStart.y : 0.72;
+      const startX = useInspectShell ? this.inspect.shellStart.x : 0.09;
+      const startY = useInspectShell ? this.inspect.shellStart.y : 0.69;
       const startZ = useInspectShell ? this.inspect.shellStart.z : 0.15;
 
       const b = evaluateShellFloorBounce(activeShell, startX, startY, startZ, floorY);

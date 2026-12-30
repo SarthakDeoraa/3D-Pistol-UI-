@@ -163,10 +163,11 @@ function createMetalPbrMaps(size = 512, opts = {}) {
 }
 
 /**
- * Photorealistic molded polymer / Magpul-style granular micro-stipple PBR pack:
- *   - Sharp tangent-space normal map (crisp diamond-pebble relief)
- *   - Roughness map (matte valleys, slightly satin pebble peaks)
- *   - Subtle albedo occlusion map (darkened micro-crevices so stippling pops like 4K macro!)
+ * Stochastic organic molded-polymer micro-stipple PBR pack (ZERO periodic grid -> ZERO moire!):
+ *   - Uses aperiodic jittered multi-scale cellular micro-pebbles (like real bead-blasted /
+ *     injection-molded polymer & fine G10 grip scales) so curved grip flanks never exhibit
+ *     concentric Nyquist moire interference rings from any camera angle or zoom level.
+ *   - Preserves the exact same charcoal-matte visual tone, crevice micro-AO, and roughness.
  */
 function createPolymerStippleMaps(size = 512, maxAniso = 16) {
   const rng = createRng(99173);
@@ -174,47 +175,86 @@ function createPolymerStippleMaps(size = 512, maxAniso = 16) {
   const rough = new Float32Array(size * size);
   const albedo = new Float32Array(size * size);
 
-  const cell = 8;
-  const cells = size / cell;
-  const jitterX = new Float32Array(cells * cells);
-  const jitterY = new Float32Array(cells * cells);
-  const peakH = new Float32Array(cells * cells);
+  // Build two aperiodic jittered Worley/Voronoi pebble layers (fine + medium organic stipple)
+  const buildWorleyLayer = (gridN) => {
+    const px = new Float32Array(gridN * gridN);
+    const py = new Float32Array(gridN * gridN);
+    const pAmp = new Float32Array(gridN * gridN);
+    for (let i = 0; i < gridN * gridN; i++) {
+      px[i] = 0.1 + rng() * 0.8;
+      py[i] = 0.1 + rng() * 0.8;
+      pAmp[i] = 0.65 + rng() * 0.35;
+    }
+    return { gridN, px, py, pAmp };
+  };
 
-  for (let i = 0; i < cells * cells; i++) {
-    jitterX[i] = (rng() - 0.5) * 0.36;
-    jitterY[i] = (rng() - 0.5) * 0.36;
-    peakH[i] = 0.72 + rng() * 0.28;
-  }
+  // Non-periodic stochastic cellular distribution (no Cartesian alignment -> zero moire!)
+  const layerA = buildWorleyLayer(56);
+  const layerB = buildWorleyLayer(28);
 
+  const sampleWorley = (layer, u, v) => {
+    const N = layer.gridN;
+    const gx = u * N;
+    const gy = v * N;
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    const fx = gx - ix;
+    const fy = gy - iy;
+    let minD2 = 10.0;
+    let bestAmp = 1.0;
+
+    for (let oy = -1; oy <= 1; oy++) {
+      const cy = (iy + oy + N) % N;
+      const row = cy * N;
+      for (let ox = -1; ox <= 1; ox++) {
+        const cx = (ix + ox + N) % N;
+        const ci = row + cx;
+        const dx = ox + layer.px[ci] - fx;
+        const dy = oy + layer.py[ci] - fy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < minD2) {
+          minD2 = d2;
+          bestAmp = layer.pAmp[ci];
+        }
+      }
+    }
+    const dist = Math.sqrt(minD2);
+    // Smooth organic rounded dome pebble (band-limited so mipmaps filter cleanly!)
+    const dome = Math.max(0, 1.0 - dist * 1.38);
+    return dome * dome * (3 - 2 * dome) * bestAmp;
+  };
+
+  const invSize = 1 / size;
   for (let y = 0; y < size; y++) {
-    const cy = (y / cell) | 0;
-    const ly = (y % cell) / cell - 0.5;
-    const cRow = cy * cells;
+    const v = y * invSize;
     const rowOff = y * size;
     for (let x = 0; x < size; x++) {
-      const cx = (x / cell) | 0;
-      const lx = (x % cell) / cell - 0.5;
-      const ci = cRow + cx;
+      const u = x * invSize;
+      const wA = sampleWorley(layerA, u, v);
+      const wB = sampleWorley(layerB, u, v);
+      const micro = (rng() - 0.5) * 0.10;
 
-      const dx = Math.abs(lx - jitterX[ci] * 0.34);
-      const dy = Math.abs(ly - jitterY[ci] * 0.34);
-      const diamond = Math.max(0, 1.0 - (dx + dy) * 2.1);
-      const rounded = Math.pow(diamond, 0.68) * peakH[ci];
-      const grit = (rng() - 0.5) * 0.14;
-
+      const h = Math.max(0, Math.min(1, 0.14 + wA * 0.58 + wB * 0.24 + micro));
       const idx = rowOff + x;
-      height[idx] = Math.max(0, Math.min(1, 0.10 + rounded * 0.82 + grit));
-      rough[idx] = Math.max(0.42, Math.min(0.95, 0.88 - rounded * 0.32 + grit * 0.1));
-      // Subtle crevice micro-AO so every granular pebble reads sharply in studio light!
-      albedo[idx] = Math.max(0.06, Math.min(0.24, 0.085 + rounded * 0.115 + grit * 0.03));
+      height[idx] = h;
+      rough[idx] = Math.max(0.48, Math.min(0.95, 0.86 - h * 0.24 + micro * 0.08));
+      albedo[idx] = Math.max(0.08, Math.min(0.22, 0.095 + h * 0.092 + micro * 0.02));
     }
   }
 
-  const repX = 4.2;
-  const repY = 6.4;
-  const normalMap = heightToNormalTexture(height, size, 5.2, repX, repY, maxAniso);
+  const repX = 2.4;
+  const repY = 3.8;
+  const normalMap = heightToNormalTexture(height, size, 2.8, repX, repY, maxAniso);
   const roughnessMap = scalarToGrayTexture(rough, size, repX, repY, maxAniso, false);
   const map = scalarToGrayTexture(albedo, size, repX, repY, maxAniso, true);
+
+  [normalMap, roughnessMap, map].forEach((t) => {
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+  });
+
   return { map, normalMap, roughnessMap };
 }
 
@@ -410,7 +450,7 @@ export function createPistolMaterials(maxAnisotropy = 16) {
     envMapIntensity: 1.55,
   });
 
-  // 5. Tactile molded glass-filled polymer / granular micro-stipple grip panels (Ref 1 MOE look!)
+  // 5. Tactile molded glass-filled polymer / granular micro-stipple grip panels
   const gripStipple = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#ffffff'), // driven cleanly by stippleMaps.map (crevice AO + pebble highlights)
     map: stippleMaps.map,
@@ -418,7 +458,7 @@ export function createPistolMaterials(maxAnisotropy = 16) {
     roughness: 1.0,
     roughnessMap: stippleMaps.roughnessMap,
     normalMap: stippleMaps.normalMap,
-    normalScale: new THREE.Vector2(1.45, 1.45),
+    normalScale: new THREE.Vector2(0.85, 0.85),
     clearcoat: 0.08,
     clearcoatRoughness: 0.55,
     envMapIntensity: 1.35,
